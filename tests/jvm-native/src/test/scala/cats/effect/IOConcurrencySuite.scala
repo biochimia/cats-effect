@@ -37,7 +37,8 @@ import java.util.concurrent.{
   CancellationException,
   CountDownLatch,
   Executors,
-  ThreadLocalRandom
+  ThreadLocalRandom,
+  TimeUnit
 }
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong, AtomicReference}
 
@@ -366,6 +367,32 @@ trait IOConcurrencySuite extends DetectPlatform { this: BaseSuite =>
         assertEquals(test.unsafeRunTimed(5.seconds), Some(true))
       } finally {
         runtime.shutdown()
+      }
+    }
+
+    testUnit("wake another worker when the last searching worker finds work") {
+      val (pool, _, shutdown) = IORuntime.createWorkStealingComputeThreadPool(threads = 4)
+
+      try {
+        0.until(100) foreach { _ =>
+          val latch = new CountDownLatch(1)
+          val done = new CountDownLatch(1)
+          val ran = new AtomicBoolean(false)
+
+          // The first task occupies the worker it wakes up. The second is submitted while that
+          // worker is still searching, so only that worker can wake up another to run it.
+          pool.execute { () =>
+            ran.set(latch.await(2, TimeUnit.SECONDS))
+            done.countDown()
+          }
+          pool.execute(() => latch.countDown())
+
+          done.await()
+          assert(ran.get(), "second task was not started while other workers were parked")
+          Thread.sleep(2) // let the workers park again
+        }
+      } finally {
+        shutdown()
       }
     }
 
