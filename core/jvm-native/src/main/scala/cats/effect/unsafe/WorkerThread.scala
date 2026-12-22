@@ -799,6 +799,15 @@ private[effect] final class WorkerThread[P <: AnyRef](
         metrics = null
         transferState = null
 
+        // The blocking code may have left the interrupt flag set. We must not carry it over,
+        // because a core worker treats an interrupt as a request to shut down the pool.
+        // `shutdown` sets `done` before interrupting anyone, so we can't miss that here.
+        Thread.interrupted()
+        if (done.get()) {
+          pool.blockedWorkerThreadCounter.decrementAndGet()
+          return
+        }
+
         try {
           // Try to transfer this thread via the cached threads data structure, to be picked up
           // by another thread in the future.
