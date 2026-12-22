@@ -85,4 +85,21 @@ class UnsafeBoundedSuite extends BaseSuite {
 
     val _ = intercept[Exception](q.take())
   }
+
+  real("keep working when indices exceed Int.MaxValue") {
+    val test = IO {
+      // the bound must not be a power of two
+      val q = new UnsafeBounded[Int](10, Int.MaxValue.toLong - 15)
+      val results = 0.until(10).toList.flatMap { i =>
+        val in = 0.until(7).map(i * 7 + _)
+        in.foreach(q.put(_))
+        if (i % 2 == 0) in.map(_ => q.take()) else q.drain(7)
+      }
+      assertEquals(results, 0.until(70).toList)
+      assertEquals(q.size(), 0)
+    }
+
+    // a broken queue spins forever, so we can't wait for cancelation
+    test.timeoutAndForget(10.seconds)
+  }
 }
